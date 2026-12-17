@@ -1,0 +1,345 @@
+# WinterWarden Backend - Serverless Framework
+# Production-ready configuration for AWS Winter Hacks submission
+
+service: winterwarden-api
+
+frameworkVersion: '3'
+
+provider:
+  name: aws
+  runtime: nodejs20.x
+  region: us-west-2
+  stage: ${opt:stage, 'dev'}
+  architecture: arm64
+  timeout: 30
+  memorySize: 512
+  environment:
+    USERS_TABLE: ${self:service}-users-${sls:stage}
+    CHECKINS_TABLE: ${self:service}-checkins-${sls:stage}
+    RESOURCES_TABLE: ${self:service}-resources-${sls:stage}
+    MATCHES_TABLE: ${self:service}-matches-${sls:stage}
+    COGNITO_USER_POOL_ID: ${ssm:/winterwarden/${sls:stage}/cognito/userPoolId}
+    COGNITO_CLIENT_ID: ${ssm:/winterwarden/${sls:stage}/cognito/clientId}
+    BEDROCK_MODEL_ID: anthropic.claude-3-haiku-20240307-v1:0
+  iam:
+    role:
+      statements:
+        # DynamoDB
+        - Effect: Allow
+          Action:
+            - dynamodb:Query
+            - dynamodb:Scan
+            - dynamodb:GetItem
+            - dynamodb:PutItem
+            - dynamodb:UpdateItem
+            - dynamodb:DeleteItem
+          Resource:
+            - arn:aws:dynamodb:${aws:region}:*:table/${self:provider.environment.USERS_TABLE}
+            - arn:aws:dynamodb:${aws:region}:*:table/${self:provider.environment.CHECKINS_TABLE}
+            - arn:aws:dynamodb:${aws:region}:*:table/${self:provider.environment.RESOURCES_TABLE}
+            - arn:aws:dynamodb:${aws:region}:*:table/${self:provider.environment.MATCHES_TABLE}
+        # Cognito
+        - Effect: Allow
+          Action:
+            - cognito-idp:AdminCreateUser
+            - cognito-idp:AdminSetUserPassword
+            - cognito-idp:AdminUpdateUserAttributes
+            - cognito-idp:AdminGetUser
+            - cognito-idp:AdminInitiateAuth
+            - cognito-idp:AdminListGroups
+            - cognito-idp:AdminGetGroup
+          Resource: arn:aws:cognito-idp:${aws:region}:*:userpool/${self:provider.environment.COGNITO_USER_POOL_ID}
+        # Bedrock
+        - Effect: Allow
+          Action:
+            - bedrock:InvokeModel
+          Resource: arn:aws:bedrock:${aws:region}::foundation-model/${self:provider.environment.BEDROCK_MODEL_ID}
+        # SNS
+        - Effect: Allow
+          Action:
+            - sns:Publish
+          Resource: "*"
+
+functions:
+  # ===== AUTH FUNCTIONS =====
+  signup:
+    handler: src/functions/auth.signup
+    events:
+      - http:
+          path: auth/signup
+          method: post
+          cors: true
+  login:
+    handler: src/functions/auth.login
+    events:
+      - http:
+          path: auth/login
+          method: post
+          cors: true
+  getProfile:
+    handler: src/functions/auth.getProfile
+    events:
+      - http:
+          path: users/me
+          method: get
+          cors: true
+          authorizer:
+            type: COGNITO_USER_POOLS
+            authorizerId:
+              Ref: ApiGatewayAuthorizer
+
+  # ===== CHECK-IN FUNCTIONS =====
+  createCheckin:
+    handler: src/functions/checkins.create
+    events:
+      - http:
+          path: checkins
+          method: post
+          cors: true
+          authorizer:
+            type: COGNITO_USER_POOLS
+            authorizerId:
+              Ref: ApiGatewayAuthorizer
+  getCheckins:
+    handler: src/functions/checkins.list
+    events:
+      - http:
+          path: checkins
+          method: get
+          cors: true
+          authorizer:
+            type: COGNITO_USER_POOLS
+            authorizerId:
+              Ref: ApiGatewayAuthorizer
+
+  # ===== RESOURCE FUNCTIONS =====
+  createResource:
+    handler: src/functions/resources.create
+    events:
+      - http:
+          path: resources
+          method: post
+          cors: true
+          authorizer:
+            type: COGNITO_USER_POOLS
+            authorizerId:
+              Ref: ApiGatewayAuthorizer
+  listResources:
+    handler: src/functions/resources.list
+    events:
+      - http:
+          path: resources
+          method: get
+          cors: true
+          authorizer:
+            type: COGNITO_USER_POOLS
+            authorizerId:
+              Ref: ApiGatewayAuthorizer
+
+  # ===== MATCHING FUNCTIONS =====
+  listVulnerable:
+    handler: src/functions.matches.listVulnerable
+    events:
+      - http:
+          path: matches/vulnerable
+          method: get
+          cors: true
+          authorizer:
+            type: COGNITO_USER_POOLS
+            authorizerId:
+              Ref: ApiGatewayAuthorizer
+  listVolunteers:
+    handler: src/functions.matches.listVolunteers
+    events:
+      - http:
+          path: matches/volunteers
+          method: get
+          cors: true
+          authorizer:
+            type: COGNITO_USER_POOLS
+            authorizerId:
+              Ref: ApiGatewayAuthorizer
+
+  # ===== AI FUNCTIONS =====
+  wellnessCall:
+    handler: src/functions/ai.wellnessCall
+    events:
+      - http:
+          path: ai/wellness-call
+          method: post
+          cors: true
+          authorizer:
+            type: COGNITO_USER_POOLS
+            authorizerId:
+              Ref: ApiGatewayAuthorizer
+  analyzeCheckin:
+    handler: src/functions/ai.analyzeCheckin
+    events:
+      - http:
+          path: ai/analyze-checkin
+          method: post
+          cors: true
+          authorizer:
+            type: COGNITO_USER_POOLS
+            authorizerId:
+              Ref: ApiGatewayAuthorizer
+
+  # ===== SCHEDULED FUNCTIONS =====
+  dailyCheckin:
+    handler: src/functions/scheduled.dailyCheckin
+    events:
+      - schedule:
+          rate: cron(0 9 * * ? *)
+          enabled: true
+
+resources:
+  Resources:
+    # DynamoDB Tables
+    UsersTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: ${self:provider.environment.USERS_TABLE}
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: userId
+            AttributeType: S
+          - AttributeName: role
+            AttributeType: S
+        KeySchema:
+          - AttributeName: userId
+            KeyType: HASH
+        GlobalSecondaryIndexes:
+          - IndexName: RoleIndex
+            KeySchema:
+              - AttributeName: role
+                KeyType: HASH
+            Projection:
+              ProjectionType: ALL
+
+    CheckinsTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: ${self:provider.environment.CHECKINS_TABLE}
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: checkinId
+            AttributeType: S
+          - AttributeName: userId
+            AttributeType: S
+          - AttributeName: timestamp
+            AttributeType: S
+        KeySchema:
+          - AttributeName: checkinId
+            KeyType: HASH
+        GlobalSecondaryIndexes:
+          - IndexName: UserTimeIndex
+            KeySchema:
+              - AttributeName: userId
+                KeyType: HASH
+              - AttributeName: timestamp
+                KeyType: RANGE
+            Projection:
+              ProjectionType: ALL
+
+    ResourcesTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: ${self:provider.environment.RESOURCES_TABLE}
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: resourceId
+            AttributeType: S
+          - AttributeName: status
+            AttributeType: S
+        KeySchema:
+          - AttributeName: resourceId
+            KeyType: HASH
+        GlobalSecondaryIndexes:
+          - IndexName: StatusIndex
+            KeySchema:
+              - AttributeName: status
+                KeyType: HASH
+            Projection:
+              ProjectionType: ALL
+
+    MatchesTable:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: ${self:provider.environment.MATCHES_TABLE}
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: matchId
+            AttributeType: S
+          - AttributeName: vulnerableUserId
+            AttributeType: S
+          - AttributeName: volunteerId
+            AttributeType: S
+          - AttributeName: status
+            AttributeType: S
+        KeySchema:
+          - AttributeName: matchId
+            KeyType: HASH
+        GlobalSecondaryIndexes:
+          - IndexName: VulnerableStatusIndex
+            KeySchema:
+              - AttributeName: vulnerableUserId
+                KeyType: HASH
+              - AttributeName: status
+                KeyType: RANGE
+            Projection:
+              ProjectionType: ALL
+          - IndexName: VolunteerStatusIndex
+            KeySchema:
+              - AttributeName: volunteerId
+                KeyType: HASH
+              - AttributeName: status
+                KeyType: RANGE
+            Projection:
+              ProjectionType: ALL
+
+    # Cognito Authorizer for API Gateway
+    ApiGatewayAuthorizer:
+      Type: AWS::ApiGateway::Authorizer
+      Properties:
+        Name: CognitoAuthorizer
+        Type: COGNITO_USER_POOLS
+        RestApiId:
+          Ref: ApiGatewayRestApi
+        IdentitySource: method.request.header.Authorization
+        ProviderARNs:
+          - arn:aws:cognito-idp:${aws:region}:${aws:accountId}:userpool/${self:provider.environment.COGNITO_USER_POOL_ID}
+
+resources:
+  ApiGatewayRestApi:
+    Type: AWS::ApiGateway::RestApi
+    Properties:
+      Name: winterwarden-api
+      StageName: ${sls:stage}
+      Cors:
+        AllowMethods: "'GET,POST,OPTIONS'"
+        AllowHeaders: "'Content-Type,Authorization'"
+        AllowOrigin: "'*'"
+
+provider:
+  functions:
+    events:
+      - http:
+          method: options
+          path: /{proxy+}
+          requestContext: aws:requestContext:options
+          contentHandling: CONVERT_TO_TEXT
+          x-amazon-apigateway-integration:
+            type: aws_proxy
+            integrationHttpMethod: POST
+            uri: !Sub 'https://${self:custom.restApiId}.execute-api.${self:provider.region}.amazonaws.com/PROD/OPTIONS'
+          requestTemplates:
+            application/json: ""
+          routeSettings:
+            throttle:
+              maxRequestsPerSecond: 100
+              maxConcurrentRequests: 1000
+          passthroughBehavior: NEVER
+
+custom:
+  restApiId:
+    Ref: ApiGatewayRestApi

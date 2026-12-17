@@ -1,0 +1,44 @@
+# Node
+node_modules/
+dist/
+build/
+*.log
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# AWS
+.aws/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Coverage
+coverage/
+*.lcov
+
+# Serverless
+.serverless/
+.serverless_plugins/
+.dynamodb/
+
+# Amplify
+.amplify/
+.amplify/
+
+# TypeScript
+*.tsbuildinfo
+
+# Misc
+*.exe
+*.dll
+*.tmp
+*.orig

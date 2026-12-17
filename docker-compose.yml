@@ -1,0 +1,25 @@
+services:
+  - name: backend-local
+    image: public.ecr.aws/sam/build-base:latest
+    command: npx serverless offline --stage local --region us-west-2
+    volumes:
+      - ./backend:/app
+    working_dir: /app
+    ports:
+      - "3000:3000"
+    environment:
+      - USERS_TABLE=local-users
+      - CHECKINS_TABLE=local-checkins
+      - RESOURCES_TABLE=local-resources
+      - MATCHES_TABLE=local-matches
+    restart: always
+
+  - name: frontend-local
+    image: node:20-alpine
+    command: npm run dev
+    working_dir: /app/client
+    volumes:
+      - ./client:/app/client
+    ports:
+      - "5173:5173"
+    restart: always

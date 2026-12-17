@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>WinterWarden</title>
+</head>
+<body>
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path d="M12 2L2 7h20l-8 5zM2 17h20l-8-5z" stroke="currentColor" stroke-width="1.5"/>
+    <path d="M6 12h12" stroke="currentColor" stroke-width="1.5"/>
+    <path d="M9 15l6 3-6 3z" stroke="currentColor" stroke-width="1.5"/>
+  </svg>
+</body>
+</html>

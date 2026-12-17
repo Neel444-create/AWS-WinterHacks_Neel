@@ -1,0 +1,41 @@
+{
+  "name": "winterwarden-backend",
+  "version": "1.0.0",
+  "description": "WinterWarden - AI Community Resilience Platform backend",
+  "main": "serverless.yml",
+  "scripts": {
+    "deploy": "serverless deploy --stage dev --region us-west-2",
+    "deploy:prod": "serverless deploy --stage prod --region us-west-2",
+    "remove": "serverless remove --stage dev --region us-west-2",
+    "offline": "serverless offline start --region us-west-2",
+    "lint": "eslint src --ext .ts",
+    "test": "jest",
+    "build": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@aws-sdk/client-bedrock-runtime": "^3.450.0",
+    "@aws-sdk/client-cognito-identity-provider": "^3.450.0",
+    "@aws-sdk/client-dynamodb": "^3.450.0",
+    "@aws-sdk/client-sns": "^3.450.0",
+    "@aws-sdk/lib-dynamodb": "^3.450.0",
+    "aws-lambda": "^1.0.7",
+    "uuid": "^9.0.0"
+  },
+  "devDependencies": {
+    "@types/aws-lambda": "^8.10.130",
+    "@types/uuid": "^9.0.0",
+    "@typescript-eslint/eslint-plugin": "^6.0.0",
+    "@typescript-eslint/parser": "^6.0.0",
+    "eslint": "^8.45.0",
+    "serverless": "^3.38.0",
+    "serverless-dotenv-plugin": "^6.0.0",
+    "serverless-dynamodb-local": "^0.2.40",
+    "serverless-offline": "^13.0.0",
+    "ts-jest": "^29.0.0",
+    "ts-node": "^10.0.0",
+    "typescript": "^5.0.0"
+  },
+  "engines": {
+    "node": ">=20.x"
+  }
+}
