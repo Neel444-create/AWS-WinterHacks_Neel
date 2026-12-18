@@ -8,11 +8,21 @@
   --danger: #ef4444;
   --success: #22c55e;
   --warning: #f59e0b;
+  --winter-50: #f0f9ff;
+  --winter-100: #e0f2fe;
+  --winter-200: #bae6fd;
+  --winter-300: #7dd3fc;
+  --winter-400: #38bdf8;
+  --winter-500: #0ea5e9;
+  --winter-600: #0284c7;
+  --winter-700: "#0369a1";
+  --winter-800: "#075985";
+  --winter-900: "#0c4a6e",
 }
 
 body {
   @apply font-sans antialiased;
-  background-color: #f0f9ff;
+  background-color: var(--winter-100);
 }
 
 .container {
@@ -30,7 +40,7 @@ body {
 }
 
 .btn-primary {
-  @apply btn bg-primary text-white hover:bg-primary-dark;
+  @apply inline-flex items-center justify-center px-4 py-2 rounded-md font-medium transition-colors bg-primary text-white hover:bg-primary-dark;
 }
 
 .btn-secondary {

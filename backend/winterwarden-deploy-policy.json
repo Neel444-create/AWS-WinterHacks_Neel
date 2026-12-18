@@ -1,0 +1,21 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "AllowApiGatewayTagging",
+      "Effect": "Allow",
+      "Action": [
+        "apigateway:PUT"
+      ],
+      "Resource": "arn:aws:apigateway:us-west-2::/tags/*"
+    },
+    {
+      "Sid": "AllowLambdaFunctionRead",
+      "Effect": "Allow",
+      "Action": [
+        "lambda:GetFunction"
+      ],
+      "Resource": "arn:aws:lambda:us-west-2:729852263540:function:*"
+    }
+  ]
+}

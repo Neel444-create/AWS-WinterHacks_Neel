@@ -1,7 +1,11 @@
 // Check-in functions: create, list
 import { APIGatewayProxyHandler } from "aws-lambda";
 import { docClient, uuid } from "../utils/dynamodb";
-import { PutCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
+import {
+  PutCommand,
+  QueryCommand,
+  UpdateCommand,
+} from "@aws-sdk/lib-dynamodb";
 import { success, error } from "../utils/responses";
 
 export const create: APIGatewayProxyHandler = async (event) => {

@@ -61,7 +61,7 @@ export async function updateItem(table: string, key: Record<string, any>, update
     new UpdateCommand({
       TableName: table,
       Key: key,
-      UpdateExpression,
+      UpdateExpression: updateExpression,
       ExpressionAttributeValues: expressionAttributeValues,
     })
   );

@@ -1,9 +1,23 @@
 import React from "react";
 import { useAuth } from "../context/AuthContext";
+import { useNavigate } from "react-router-dom";
 import type { User } from "../types";
 
 export const Dashboard: React.FC = () => {
   const { user, profile } = useAuth();
+  const navigate = useNavigate();
+
+  const handleStartCheckin = () => {
+    if (user?.role === "volunteer") {
+      navigate("/volunteer-dashboard");
+    } else {
+      navigate("/vulnerable-dashboard");
+    }
+  };
+
+  const handleViewResources = () => {
+    navigate("/resources");
+  };
 
   return (
     <div className="min-h-screen bg-gray-100">
@@ -47,10 +61,16 @@ export const Dashboard: React.FC = () => {
 
         {/* Quick Actions */}
         <div className="mt-6 grid grid-cols-2 gap-4">
-          <button className="btn btn-primary col-span-2 py-4 text-lg text-center">
+          <button
+            className="btn btn-primary col-span-2 py-4 text-lg text-center"
+            onClick={handleStartCheckin}
+          >
             Start New Check-in
           </button>
-          <button className="btn btn-secondary col-span-2 py-4 text-center">
+          <button
+            className="btn btn-secondary col-span-2 py-4 text-center"
+            onClick={handleViewResources}
+          >
             View Resources
           </button>
         </div>

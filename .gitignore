@@ -1,35 +1,50 @@
-@'
-# Dependencies
+﻿# Dependencies
 node_modules/
 **/node_modules/
 
 # Build outputs
 dist/
 **/dist/
+build/
+coverage/
 
-# Environment variables and secrets
+# Environment files
 .env
 .env.*
 !.env.example
-!.env.production.example
 **/.env
 **/.env.*
+!**/.env.example
 
-# AWS credentials
+# AWS credentials and private keys
 .aws/
 credentials
 *.pem
+*.key
 
-# Serverless build artifacts
-.serverless/
-.backend/
-
-# Logs
-*.log
-npm-debug.log*
-
-# OS and editor files
+# IDE and OS
+.vscode/
+.idea/
+*.swp
 .DS_Store
 Thumbs.db
-.vscode/
-'@ | Set-Content .gitignore
+
+# Logs and temporary files
+*.log
+*.tmp
+*.orig
+*.exe
+*.dll
+
+# Serverless
+.serverless/
+**/.serverless/
+.serverless_plugins/
+.dynamodb/
+
+# Amplify
+.amplify/
+
+# TypeScript
+*.tsbuildinfo
+*.lcov

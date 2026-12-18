@@ -1,97 +1,149 @@
-import React, { useState } from "react";
-import { useAuth } from "../context/AuthContext";
-import { generateWellnessCall, analyzeCheckin } from "../services/api";
-import { AlertBanner } from "./AlertBanner";
 
-export const CheckInModal: React.FC = ({ visible: visibleProp, setVisible, vulnerableUser }) => {
-  const { user, profile } = useAuth();
-  const [response, setResponse] = useState<string>("");
+import React, { useState } from "react";
+import type { User } from "../types";
+import {
+  createCheckin,
+  analyzeCheckin,
+  generateWellnessCall,
+} from "../services/api";
+
+interface CheckInModalProps {
+  visible: boolean;
+  setVisible: (visible: boolean) => void;
+  vulnerableUser: User;
+}
+
+export const CheckInModal: React.FC<CheckInModalProps> = ({
+  visible,
+  setVisible,
+  vulnerableUser,
+}) => {
+  const [response, setResponse] = useState("");
   const [risk, setRisk] = useState<string | null>(null);
-  const [isAI, setIsAI] = useState(false);
   const [script, setScript] = useState<string | null>(null);
-  const [volunteerId, setVolunteerId] = useState<string>("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  if (!visible) return null;
+
+  const reset = () => {
+    setVisible(false);
+    setResponse("");
+    setRisk(null);
+    setScript(null);
+    setError("");
+  };
 
   const sendCheckin = async () => {
     if (!response.trim()) return;
 
-    setIsAI(true);
+    setLoading(true);
+    setError("");
+
     try {
-      // Analyze response for risk
-      const analysis = await analyzeCheckin(response);
-      setRisk(analysis.riskLevel);
-      if (!analysis.actionNeeded || analysis.actionNeeded === "none") {
-        // Save check-in to backend
-        await generateWellnessCall(vulnerableUser?.name || "user", { response });
-        setVisible(false);
+      let analysis;
+
+      try {
+        analysis = await analyzeCheckin(response);
+      } catch {
+        analysis = {
+          riskLevel: "unknown",
+          summary: "AI analysis unavailable",
+          actionNeeded: "followup",
+        };
       }
-    } catch {
-      // ignore
+
+      await createCheckin({
+        vulnerableUserId: vulnerableUser.userId,
+        response,
+        aiSummary: analysis.summary,
+      });
+
+      setRisk(analysis.riskLevel);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save check-in");
+    } finally {
+      setLoading(false);
     }
   };
 
   const generateWellness = async () => {
-    if (!vulnerableUser?.name) return;
-    const { script: wellnessScript } = await generateWellnessCall(vulnerableUser.name, {
-      response,
-    });
-    setScript(wellnessScript);
-    setIsAI(false);
+    setLoading(true);
+    setError("");
+
+    try {
+      const result = await generateWellnessCall(
+        vulnerableUser.name,
+        response
+      );
+      setScript(result.script);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not generate script");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
     <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-md mx-4 transform scale-100 transition-transform duration-300" style="animation: popIn 0.3s ease-out;">
+      <div className="bg-white rounded-xl shadow-xl w-full max-w-md mx-4">
         <div className="p-6">
-          <h3 className="text-lg font-bold text-primary mb-4">Wellness Check-in</h3>
+          <h3 className="text-lg font-bold text-primary mb-4">
+            Wellness Check-in
+          </h3>
+
+          <p className="text-sm text-gray-600 mb-3">
+            Resident: {vulnerableUser.name}
+          </p>
 
           {script && (
-            <div className="bg-gray-50 rounded-md p-3 mb-6 text-sm line-height-relaxed">
-              <strong>Wellness Call Script:</strong> {script}
+            <div className="bg-gray-50 rounded-md p-3 mb-4 text-sm">
+              <strong>Wellness Call Script:</strong>
+              <p>{script}</p>
             </div>
           )}
 
           <textarea
             className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary resize-y min-h-[100px]"
-            placeholder="How is the resident feeling? Any concerns? (cold, food, meds, etc.)"
+            placeholder="How is the resident feeling? Any concerns?"
             value={response}
             onChange={(e) => setResponse(e.target.value)}
           />
 
-          {isAI && !script && <p className="text-sm text-gray-500 mt-2 mb-3">AI analyzing...</p>}
+          {error && (
+            <p className="text-sm text-red-600 mt-2">{error}</p>
+          )}
 
-          {risk && risk !== "low" && (
-            <div className="bg-red-50 rounded-md p-3 mb-4 text-sm">
-              <div className="text-red-600 font-medium mb-1">⚠️ Risk Detected: {risk}</div>
-              <p className="text-red-700">Action recommended: Follow-up within 15 minutes.</p>
+          {risk && (
+            <div className="bg-yellow-50 rounded-md p-3 mt-3 text-sm">
+              Risk assessment: <strong>{risk}</strong>
             </div>
           )}
 
-          {!risk && !script && (
+          <button
+            onClick={sendCheckin}
+            disabled={loading || response.trim().length < 3 || !!risk}
+            className="w-full btn btn-primary py-2 mt-3"
+          >
+            {loading ? "Processing..." : "Save and Analyze Check-in"}
+          </button>
+
+          {risk && (
             <button
               onClick={generateWellness}
-              className="w-full btn btn-primary py-2 mt-3"
-              disabled={response.trim().length < 10}
+              disabled={loading}
+              className="w-full btn btn-secondary py-2 mt-2"
             >
               Generate Care Call Script
             </button>
           )}
 
           <button
-            onClick={() => { setVisible(false); setResponse(""); setRisk(null); setScript(null); }}
+            onClick={reset}
             className="w-full btn btn-secondary py-2 mt-2"
           >
-            Cancel
+            Close
           </button>
-
-          {risk && risk !== "low" && (
-            <div className="mt-4 text-sm">
-              <button
-                onClick={() => setVisible(false)}
-                className="text-red-600 hover:underline">
-                I'll follow up in person
-              </button>
-            </div>
-          )}
         </div>
       </div>
     </div>

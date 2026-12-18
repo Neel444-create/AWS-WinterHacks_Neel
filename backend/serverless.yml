@@ -1,15 +1,32 @@
 # WinterWarden Backend - Serverless Framework
 # Production-ready configuration for AWS Winter Hacks submission
+# Self-contained: creates Cognito User Pool + App Client via CloudFormation
 
 service: winterwarden-api
 
 frameworkVersion: '3'
+plugins:
+  - serverless-esbuild
+
+custom:
+  esbuild:
+    bundle: true
+    minify: false
+    sourcemap: true
+    platform: node
+    target: node20
+    format: cjs
+    packager: npm
+    exclude:
+      - '@aws-sdk/*'
 
 provider:
   name: aws
   runtime: nodejs20.x
   region: us-west-2
   stage: ${opt:stage, 'dev'}
+  deploymentBucket:
+    name: winterwarden-api-dev-serverlessdeploymentbucket-nnfrxyxciojn
   architecture: arm64
   timeout: 30
   memorySize: 512
@@ -18,12 +35,20 @@ provider:
     CHECKINS_TABLE: ${self:service}-checkins-${sls:stage}
     RESOURCES_TABLE: ${self:service}-resources-${sls:stage}
     MATCHES_TABLE: ${self:service}-matches-${sls:stage}
-    COGNITO_USER_POOL_ID: ${ssm:/winterwarden/${sls:stage}/cognito/userPoolId}
-    COGNITO_CLIENT_ID: ${ssm:/winterwarden/${sls:stage}/cognito/clientId}
+    COGNITO_USER_POOL_ID:
+      Ref: CognitoUserPool
+    COGNITO_CLIENT_ID:
+      Ref: CognitoUserPoolClient
     BEDROCK_MODEL_ID: anthropic.claude-3-haiku-20240307-v1:0
   iam:
     role:
       statements:
+              # Amazon Bedrock
+        - Effect: Allow
+          Action:
+            - bedrock:InvokeModel
+          Resource:
+            - arn:aws:bedrock:${aws:region}::foundation-model/anthropic.claude-3-haiku-20240307-v1:0
         # DynamoDB
         - Effect: Allow
           Action:
@@ -48,17 +73,10 @@ provider:
             - cognito-idp:AdminInitiateAuth
             - cognito-idp:AdminListGroups
             - cognito-idp:AdminGetGroup
-          Resource: arn:aws:cognito-idp:${aws:region}:*:userpool/${self:provider.environment.COGNITO_USER_POOL_ID}
-        # Bedrock
-        - Effect: Allow
-          Action:
-            - bedrock:InvokeModel
-          Resource: arn:aws:bedrock:${aws:region}::foundation-model/${self:provider.environment.BEDROCK_MODEL_ID}
-        # SNS
-        - Effect: Allow
-          Action:
-            - sns:Publish
-          Resource: "*"
+          Resource:
+            Fn::GetAtt:
+              - CognitoUserPool
+              - Arn
 
 functions:
   # ===== AUTH FUNCTIONS =====
@@ -135,10 +153,21 @@ functions:
             type: COGNITO_USER_POOLS
             authorizerId:
               Ref: ApiGatewayAuthorizer
+  claimResource:
+    handler: src/functions/resources.claim
+    events:
+      - http:
+          path: resources/{resourceId}/claim
+          method: post
+          cors: true
+          authorizer:
+            type: COGNITO_USER_POOLS
+            authorizerId:
+              Ref: ApiGatewayAuthorizer
 
   # ===== MATCHING FUNCTIONS =====
   listVulnerable:
-    handler: src/functions.matches.listVulnerable
+    handler: src/functions/matches.listVulnerable
     events:
       - http:
           path: matches/vulnerable
@@ -149,7 +178,7 @@ functions:
             authorizerId:
               Ref: ApiGatewayAuthorizer
   listVolunteers:
-    handler: src/functions.matches.listVolunteers
+    handler: src/functions/matches.listVolunteers
     events:
       - http:
           path: matches/volunteers
@@ -194,6 +223,44 @@ functions:
 
 resources:
   Resources:
+    # Cognito User Pool
+    CognitoUserPool:
+      Type: AWS::Cognito::UserPool
+      Properties:
+        UserPoolName: winterwarden-${sls:stage}
+        UsernameAttributes:
+          - email
+        AutoVerifiedAttributes:
+          - email
+        Policies:
+          PasswordPolicy:
+            MinimumLength: 8
+            RequireLowercase: true
+            RequireUppercase: true
+            RequireNumbers: true
+            RequireSymbols: false
+        Schema:
+          - Name: email
+            AttributeDataType: String
+            Required: true
+            Mutable: true
+
+    # Cognito App Client
+    CognitoUserPoolClient:
+      Type: AWS::Cognito::UserPoolClient
+      Properties:
+        ClientName: winterwarden-${sls:stage}-client
+        UserPoolId:
+          Ref: CognitoUserPool
+        GenerateSecret: false
+        ExplicitAuthFlows:
+          - ALLOW_USER_PASSWORD_AUTH
+          - ALLOW_ADMIN_USER_PASSWORD_AUTH
+          - ALLOW_USER_SRP_AUTH
+          - ALLOW_REFRESH_TOKEN_AUTH
+        PreventUserExistenceErrors: ENABLED
+        EnableTokenRevocation: true
+
     # DynamoDB Tables
     UsersTable:
       Type: AWS::DynamoDB::Table
@@ -307,39 +374,6 @@ resources:
           Ref: ApiGatewayRestApi
         IdentitySource: method.request.header.Authorization
         ProviderARNs:
-          - arn:aws:cognito-idp:${aws:region}:${aws:accountId}:userpool/${self:provider.environment.COGNITO_USER_POOL_ID}
-
-resources:
-  ApiGatewayRestApi:
-    Type: AWS::ApiGateway::RestApi
-    Properties:
-      Name: winterwarden-api
-      StageName: ${sls:stage}
-      Cors:
-        AllowMethods: "'GET,POST,OPTIONS'"
-        AllowHeaders: "'Content-Type,Authorization'"
-        AllowOrigin: "'*'"
-
-provider:
-  functions:
-    events:
-      - http:
-          method: options
-          path: /{proxy+}
-          requestContext: aws:requestContext:options
-          contentHandling: CONVERT_TO_TEXT
-          x-amazon-apigateway-integration:
-            type: aws_proxy
-            integrationHttpMethod: POST
-            uri: !Sub 'https://${self:custom.restApiId}.execute-api.${self:provider.region}.amazonaws.com/PROD/OPTIONS'
-          requestTemplates:
-            application/json: ""
-          routeSettings:
-            throttle:
-              maxRequestsPerSecond: 100
-              maxConcurrentRequests: 1000
-          passthroughBehavior: NEVER
-
-custom:
-  restApiId:
-    Ref: ApiGatewayRestApi
+          - Fn::GetAtt:
+              - CognitoUserPool
+              - Arn

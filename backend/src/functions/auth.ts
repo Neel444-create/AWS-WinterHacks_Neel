@@ -1,70 +1,109 @@
-// Auth functions: signup, login, getProfile
+
 import { APIGatewayProxyHandler } from "aws-lambda";
-import { CognitoIdentityProviderClient, AdminCreateUserCommand, AdminSetUserPasswordCommand, AdminGetUserCommand } from "@aws-sdk/client-cognito-identity-provider";
+import {
+  CognitoIdentityProviderClient,
+  AdminCreateUserCommand,
+  AdminSetUserPasswordCommand,
+  AdminInitiateAuthCommand,
+} from "@aws-sdk/client-cognito-identity-provider";
+
 import { docClient, uuid } from "../utils/dynamodb";
 import { PutCommand, GetCommand } from "@aws-sdk/lib-dynamodb";
-import { success, error, corsHeaders } from "../utils/responses";
+import { success, error } from "../utils/responses";
 
-const cognito = new CognitoIdentityProviderClient({ region: "us-west-2" });
+const cognito = new CognitoIdentityProviderClient({
+  region: "us-west-2",
+});
+
 const USER_POOL_ID = process.env.COGNITO_USER_POOL_ID!;
 const CLIENT_ID = process.env.COGNITO_CLIENT_ID!;
 
-// Accept existing users or create new ones
 export const signup: APIGatewayProxyHandler = async (event) => {
   try {
     const body = JSON.parse(event.body || "{}");
-    const { name, email, phone, role, latitude, longitude } = body;
+    const { name, email, password, phone, role, latitude, longitude } = body;
 
-    if (!name || !email || !role || !["volunteer", "vulnerable"].includes(role)) {
-      return error("name, email, role (volunteer|vulnerable) required", 400);
+    if (!name || !email || !password || !role) {
+      return error("name, email, password and role are required", 400);
     }
 
-    const userId = email; // Use email as userId for simplicity
-    const tempPassword = "TempPass123!";
+    if (!["volunteer", "vulnerable"].includes(role)) {
+      return error("Invalid role", 400);
+    }
 
-    try {
-      await cognito.send(new AdminCreateUserCommand({
+    if (password.length < 8) {
+      return error("Password must contain at least 8 characters", 400);
+    }
+
+    const normalizedEmail = String(email).trim().toLowerCase();
+
+    const attributes = [
+      { Name: "email", Value: normalizedEmail },
+      { Name: "name", Value: name },
+    ];
+
+    if (phone && String(phone).trim()) {
+      attributes.push({
+        Name: "phone_number",
+        Value: String(phone).trim(),
+      });
+    }
+
+    await cognito.send(
+      new AdminCreateUserCommand({
         UserPoolId: USER_POOL_ID,
-        Username: email,
-        UserAttributes: [
-          { Name: "email", Value: email },
-          { Name: "email_verified", Value: "true" },
-          { Name: "phone_number", Value: phone || "" },
-          { Name: "custom:role", Value: role },
-          { Name: "name", Value: name },
-        ],
-        TemporaryPassword: tempPassword,
+        Username: normalizedEmail,
+        UserAttributes: attributes,
+        TemporaryPassword: password,
         MessageAction: "SUPPRESS",
-      }));
-    } catch (e: any) {
-      if (e.name !== "UsernameExistsException") throw e;
+      })
+    );
+
+    await cognito.send(
+      new AdminSetUserPasswordCommand({
+        UserPoolId: USER_POOL_ID,
+        Username: normalizedEmail,
+        Password: password,
+        Permanent: true,
+      })
+    );
+
+    const userId = normalizedEmail;
+
+    await docClient.send(
+      new PutCommand({
+        TableName: process.env.USERS_TABLE!,
+        Item: {
+          userId,
+          email: normalizedEmail,
+          name,
+          phone: phone || "",
+          role,
+          latitude: latitude ?? null,
+          longitude: longitude ?? null,
+          createdAt: new Date().toISOString(),
+          lastCheckin: null,
+          status: "active",
+        },
+        ConditionExpression: "attribute_not_exists(userId)",
+      })
+    );
+
+    return success(
+      { userId, message: "Account created successfully" },
+      201
+    );
+  } catch (err: any) {
+    console.error("Signup error:", err);
+
+    if (err.name === "UsernameExistsException") {
+      return error("An account with this email already exists", 409);
     }
 
-    await cognito.send(new AdminSetUserPasswordCommand({
-      UserPoolId: USER_POOL_ID,
-      Username: email,
-      Password: tempPassword,
-      Permanent: false,
-    }));
+    if (err.name === "ConditionalCheckFailedException") {
+      return error("An account with this email already exists", 409);
+    }
 
-    await docClient.send(new PutCommand({
-      TableName: process.env.USERS_TABLE!,
-      Item: {
-        userId,
-        email,
-        name,
-        phone: phone || "",
-        role,
-        latitude: latitude || null,
-        longitude: longitude || null,
-        createdAt: new Date().toISOString(),
-        lastCheckin: null,
-        status: "active",
-      },
-    }));
-
-    return success({ userId, message: "User created successfully. Use temp password on first login." }, 201);
-  } catch (err: any) {
     return error(err.message || "Signup failed", 500);
   }
 };
@@ -74,21 +113,38 @@ export const login: APIGatewayProxyHandler = async (event) => {
     const body = JSON.parse(event.body || "{}");
     const { email, password } = body;
 
-    const authResult = await cognito.send(new AdminInitiateAuthCommand({
-      UserPoolId: USER_POOL_ID,
-      ClientId: CLIENT_ID,
-      AuthFlow: "ADMIN_USER_PASSWORD_AUTH",
-      AuthParameters: { USERNAME: email, PASSWORD: password },
-    }));
+    if (!email || !password) {
+      return error("Email and password are required", 400);
+    }
+
+    const authResult = await cognito.send(
+      new AdminInitiateAuthCommand({
+        UserPoolId: USER_POOL_ID,
+        ClientId: CLIENT_ID,
+        AuthFlow: "ADMIN_USER_PASSWORD_AUTH",
+        AuthParameters: {
+          USERNAME: String(email).trim().toLowerCase(),
+          PASSWORD: password,
+        },
+      })
+    );
+
+    if (!authResult.AuthenticationResult?.IdToken) {
+      return error(
+        "Login requires an additional authentication step",
+        401
+      );
+    }
 
     return success({
-      accessToken: authResult.AuthenticationResult?.AccessToken,
-      idToken: authResult.AuthenticationResult?.IdToken,
-      refreshToken: authResult.AuthenticationResult?.RefreshToken,
-      expiresIn: authResult.AuthenticationResult?.ExpiresIn,
+      accessToken: authResult.AuthenticationResult.AccessToken,
+      idToken: authResult.AuthenticationResult.IdToken,
+      refreshToken: authResult.AuthenticationResult.RefreshToken,
+      expiresIn: authResult.AuthenticationResult.ExpiresIn,
     });
   } catch (err: any) {
-    return error("Invalid credentials", 401);
+    console.error("Login error:", err);
+    return error("Invalid email or password", 401);
   }
 };
 
@@ -96,16 +152,25 @@ export const getProfile: APIGatewayProxyHandler = async (event) => {
   try {
     const claims = event.requestContext?.authorizer?.claims || {};
     const email = claims.email || claims["cognito:username"];
-    if (!email) return error("Unauthorized", 401);
 
-    const result = await docClient.send(new GetCommand({
-      TableName: process.env.USERS_TABLE!,
-      Key: { userId: email },
-    }));
+    if (!email) {
+      return error("Unauthorized", 401);
+    }
 
-    if (!result.Item) return error("Profile not found", 404);
+    const result = await docClient.send(
+      new GetCommand({
+        TableName: process.env.USERS_TABLE!,
+        Key: { userId: email },
+      })
+    );
+
+    if (!result.Item) {
+      return error("Profile not found", 404);
+    }
+
     return success(result.Item);
   } catch (err: any) {
-    return error(err.message || "Failed to get profile", 500);
+    console.error("Profile error:", err);
+    return error("Failed to get profile", 500);
   }
 };
