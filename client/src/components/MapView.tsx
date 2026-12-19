@@ -1,4 +1,4 @@
-
+﻿
 import React, { useEffect, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -52,7 +52,7 @@ export const MapView: React.FC = () => {
 
       const map = new maplibregl.Map({
         container: containerRef.current,
-        style: "https://demotiles.maplibre.org/style.json",
+        style: "https://tiles.openfreemap.org/styles/liberty",
         center: [lng, lat],
         zoom: 12,
       });

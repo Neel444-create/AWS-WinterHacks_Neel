@@ -1,7 +1,7 @@
-// Matching functions: list vulnerable, list volunteers
+﻿// Matching functions: list vulnerable, list volunteers
 import { APIGatewayProxyHandler } from "aws-lambda";
 import { docClient } from "../utils/dynamodb";
-import { QueryCommand, ScanCommand } from "@aws-sdk/lib-dynamodb";
+import { QueryCommand } from "@aws-sdk/lib-dynamodb";
 import { success, error } from "../utils/responses";
 
 export const listVulnerable: APIGatewayProxyHandler = async (event) => {
@@ -9,7 +9,8 @@ export const listVulnerable: APIGatewayProxyHandler = async (event) => {
     const result = await docClient.send(new QueryCommand({
       TableName: process.env.USERS_TABLE!,
       IndexName: "RoleIndex",
-      KeyConditionExpression: "role = :role",
+      KeyConditionExpression: "#userRole = :role",
+      ExpressionAttributeNames: { "#userRole": "role" },
       ExpressionAttributeValues: { ":role": "vulnerable" },
       Limit: 100,
     }));
@@ -25,7 +26,8 @@ export const listVolunteers: APIGatewayProxyHandler = async (event) => {
     const result = await docClient.send(new QueryCommand({
       TableName: process.env.USERS_TABLE!,
       IndexName: "RoleIndex",
-      KeyConditionExpression: "role = :role",
+      KeyConditionExpression: "#userRole = :role",
+      ExpressionAttributeNames: { "#userRole": "role" },
       ExpressionAttributeValues: { ":role": "volunteer" },
       Limit: 100,
     }));
